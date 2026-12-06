@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>エコラン リアルタイム共有システム（完全版）</title>
+    <style>
+        body { font-family: sans-serif; background: #111; color: #fff; margin: 0; padding: 0; text-align: center; }
+        .hidden { display: none !important; }
+        
+        #role-select-screen { padding: 40px 20px; }
+        .role-btn { display: block; width: 100%; max-width: 400px; margin: 20px auto; padding: 25px; font-size: 22px; font-weight: bold; border: none; border-radius: 12px; cursor: pointer; color: #fff; }
+        .role-driver { background: #00897B; }
+        .role-pit { background: #1E88E5; }
+        .role-other { background: #546E7A; }
+
+        #driver-screen { height: 100vh; display: flex; flex-direction: column; justify-content: space-around; background: #000; transition: background 0.3s; padding: 10px; box-sizing: border-box; }
+        .drv-box { border-bottom: 1px solid #333; padding: 5px; }
+        .drv-label { font-size: 3.5vw; color: #aaa; }
+        .drv-val-huge { font-size: 13vw; font-weight: bold; color: #0ff; line-height: 1.1; }
+        .drv-val-large { font-size: 10vw; font-weight: bold; color: #ffeb3b; line-height: 1.1; }
+        .alert-bg { background: #b71c1c !important; }
+
+        #pit-screen, #other-screen { padding: 15px; max-width: 600px; margin: 0 auto; text-align: left; }
+        .section { background: #262626; padding: 15px; border-radius: 10px; margin-bottom: 15px; }
+        .display-box { font-size: 28px; font-weight: bold; color: #0ff; margin: 8px 0; text-align: center; }
+        button { font-size: 16px; padding: 12px; margin: 4px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; color: #fff; }
+        .btn-green { background: #43A047; width: 48%; }
+        .btn-orange { background: #FB8C00; width: 48%; }
+        .btn-red { background: #E53935; width: 100%; }
+        .btn-sub { background: #455A64; font-size: 14px; padding: 10px; }
+        .status-bar { font-size: 14px; padding: 8px; background: #1c1c1c; border-radius: 6px; margin-bottom: 10px; text-align: center; }
+        .reset-role-btn { background: transparent; border: 1px solid #555; color: #888; font-size: 12px; padding: 6px 12px; margin-top: 20px; display: block; margin-left: auto; margin-right: auto; }
+        input[type="number"] { padding: 8px; font-size: 16px; width: 60px; border-radius: 6px; border: none; text-align: center; }
+        
+        table { width: 100%; font-size: 13px; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid #444; padding: 6px; text-align: center; }
+        th { background: #333; }
+    </style>
+</head>
+<body>
+
+    <div id="role-select-screen" style="text-align: center;">
+        <h2>端末の役割を選択</h2>
+        <p style="color: #aaa; font-size: 14px;">エコラン リアルタイム共有システム</p>
+        <button class="role-btn role-driver" onclick="selectRole('driver')">🏎️ ドライバー（車載）</button>
+        <button class="role-btn role-pit" onclick="selectRole('pit')">🛠️ ピット（メイン操作）</button>
+        <button class="role-btn role-other" onclick="selectRole('other')">👀 その他（閲覧モニター）</button>
+    </div>
+
+    <div id="driver-screen" class="hidden">
+        <div class="drv-box">
+            <div class="drv-label">ピット指示</div>
+            <div id="drv-msg" class="drv-val-huge">待機中</div>
+        </div>
+        <div style="display: flex; justify-content: space-around;" class="drv-box">
+            <div>
+                <div class="drv-label">残り周回</div>
+                <div id="drv-laps" class="drv-val-large">--</div>
+            </div>
+            <div>
+                <div class="drv-label">レース残り時間</div>
+                <div id="drv-timer" class="drv-val-large" style="font-size: 8vw;">--:--</div>
+            </div>
+        </div>
+        <div class="drv-box" style="background: #1a1a1a; border-radius: 8px; padding: 6px;">
+            <div class="drv-label">今ラップ 目標タイムまで</div>
+            <div id="drv-lap-countdown" class="drv-val-large" style="color: #00e676; font-size: 9vw;">--:--</div>
+        </div>
+        <div style="text-align: center;">
+            <button id="mic-btn" onclick="startVoiceInput()" style="background: #00897B; width: 90%; padding: 12px; font-size: 16px; border-radius: 20px;">
+                🎤 音声でピットへ報告する
+            </button>
+            <div id="mic-status" style="font-size: 12px; color: #888; margin-top: 3px;">ボタンを押して話してください</div>
+        </div>
+        <div style="font-size: 3vw; color: #666; text-align: center;">GPS速度: <span id="drv-speed">0</span> km/h</div>
+    </div>
+
+    <div id="pit-screen" class="hidden">
+        <div class="status-bar" id="pit-conn-status">通信監視中...</div>
+
+        <div class="section" style="border: 1px solid #00897B;">
+            <div style="color: #00897B; font-weight: bold; font-size: 14px;">📢 ドライバーからの音声報告</div>
+            <div id="pit-voice-msg" style="font-size: 18px; color: #fff; margin-top: 5px;">まだ報告はありません</div>
+        </div>
+
+        <div class="section">
+            <div style="color: #aaa; font-size: 14px; margin-bottom: 5px;">1周の目標タイム設定</div>
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+                <div>
+                    <input type="number" id="target-min" value="2" min="0"> 分 
+                    <input type="number" id="target-sec" value="0" min="0" max="59"> 秒
+                </div>
+                <button class="btn-sub" style="background: #00897B;" onclick="saveTargetLapTime()">目標を送信</button>
+            </div>
+        </div>
+
+        <div class="section" style="text-align: center;">
+            <div style="color: #aaa; font-size: 14px;">レース残り時間タイマー</div>
+            <div id="pit-timer" class="display-box">--:--</div>
+            <div>
+                <button class="btn-sub" onclick="startTimer(60)">60分開始</button>
+                <button class="btn-sub" onclick="resetTimer()">リセット</button>
+                <button class="btn-sub" style="background:#c62828;" onclick="adjustTimer(-1)">-1秒</button>
+                <button class="btn-sub" style="background:#1565c0;" onclick="adjustTimer(1)">+1秒</button>
+            </div>
+        </div>
+
+        <div class="section" style="text-align: center;">
+            <div style="color: #aaa; font-size: 14px;">残り周回数 ＆ ラップ更新</div>
+            <div id="pit-laps" class="display-box">10 周</div>
+            <div style="font-size: 13px; color: #ffeb3b; margin-bottom: 8px;">今ラップ経過: <span id="pit-lap-elapsed">--:--</span></div>
+            
+            <input type="file" accept="image/*" capture="environment" id="camera-input" class="hidden" onchange="captureAndCount(event)">
+            <button style="background: #00ACC1; width: 100%; padding: 15px;" onclick="document.getElementById('camera-input').click()">
+                📸 写真を撮って「-1周 & ラップ記録」
+            </button>
+            <div style="margin-top: 8px; display: flex; justify-content: space-between;">
+                <button class="btn-sub" style="width: 48%;" onclick="updateLaps(-1)">写真なしで -1周</button>
+                <button class="btn-sub" style="width: 48%;" onclick="updateLaps(1)">+1周（修正）</button>
+            </div>
+            <div id="photo-preview" style="margin-top: 10px; font-size: 12px; color: #888;"></div>
+        </div>
+
+        <div class="section">
+            <div style="color: #aaa; font-size: 14px; margin-bottom: 5px;">📊 過去のラップタイム履歴</div>
+            <div style="max-height: 150px; overflow-y: auto;">
+                <table>
+                    <thead>
+                        <tr><th>周回</th><th>実測タイム</th><th>目標差</th></tr>
+                    </thead>
+                    <tbody id="lap-history-body">
+                        <tr><td colspan="3" style="color: #777;">まだ履歴はありません</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="section" style="text-align: center;">
+            <div style="color: #aaa; font-size: 14px; margin-bottom: 5px;">指示を送信</div>
+            <div style="display: flex; justify-content: space-between;">
+                <button class="btn-green" onclick="sendInstruction('ペース維持')">ペース維持</button>
+                <button class="btn-orange" onclick="sendInstruction('ペース上げろ')">ペース上げろ</button>
+            </div>
+            <button class="btn-red" style="margin-top: 8px;" onclick="sendInstruction('ピットイン！！')">ピットイン！！</button>
+        </div>
+
+        <button class="reset-role-btn" onclick="resetRole()">役割選択に戻る</button>
+    </div>
+
+    <div id="other-screen" class="hidden">
+        <div class="status-bar" id="other-conn-status">閲覧専用モード</div>
+        <div class="section" style="text-align: center;">
+            <div style="color: #aaa;">現在の指示</div>
+            <div id="other-msg" class="display-box" style="color: #ffeb3b;">待機中</div>
+        </div>
+        <div class="section" style="display: flex; justify-content: space-around; text-align: center;">
+            <div>
+                <div style="color: #aaa;">残り周回</div>
+                <div id="other-laps" class="display-box">-- 周</div>
+            </div>
+            <div>
+                <div style="color: #aaa;">レース残り</div>
+                <div id="other-timer" class="display-box">--:--</div>
+            </div>
+        </div>
+        <div class="section" style="text-align: center;">
+            <div style="color: #aaa;">今ラップ目標まで</div>
+            <div id="other-lap-countdown" class="display-box" style="color: #00e676;">--:--</div>
+        </div>
+        <button class="reset-role-btn" onclick="resetRole()">役割選択に戻る</button>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+        const firebaseConfig = {
+            databaseURL: "https://eco-run-2026-default-rtdb.firebaseio.com/"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+
+        let currentRole = null;
+        let currentLaps = 10;
+        let currentEndTime = null;
+        let targetLapSeconds = 120;
+        let lapStartTime = null;
+        let timerInterval = null;
+        let lastCarTimestamp = null;
+        let lapHistory = [];
+
+        window.selectRole = function(role) {
+            currentRole = role;
+            document.getElementById('role-select-screen').classList.add('hidden');
+            document.getElementById('driver-screen').classList.add('hidden');
+            document.getElementById('pit-screen').classList.add('hidden');
+            document.getElementById('other-screen').classList.add('hidden');
+
+            if (role === 'driver') {
+                document.getElementById('driver-screen').classList.remove('hidden');
+                if ('wakeLock' in navigator) navigator.wakeLock.request('screen').catch(() => {});
+                startGpsTracking();
+            } else if (role === 'pit') {
+                document.getElementById('pit-screen').classList.remove('hidden');
+            } else {
+                document.getElementById('other-screen').classList.remove('hidden');
+            }
+        };
+
+        window.resetRole = function() { location.reload(); };
+
+        window.sendInstruction = function(text) {
+            set(ref(db, 'command/current'), { message: text, timestamp: Date.now() });
+        };
+
+        window.saveTargetLapTime = function() {
+            const m = parseInt(document.getElementById('target-min').value) || 0;
+            const s = parseInt(document.getElementById('target-sec').value) || 0;
+            targetLapSeconds = (m * 60) + s;
+            set(ref(db, 'command/targetLap'), { seconds: targetLapSeconds, timestamp: Date.now() });
+            alert(`目標タイムを ${m}分${s}秒 に設定しました`);
+        };
+
+        window.updateLaps = function(change) {
+            if (lapStartTime && change < 0) {
+                const actualSec = Math.floor((Date.now() - lapStartTime) / 1000);
+                const diffSec = actualSec - targetLapSeconds;
+                const diffText = diffSec > 0 ? `+${diffSec}秒` : `${diffSec}秒`;
+                const m = Math.floor(actualSec / 60);
+                const s = actualSec % 60;
+                
+                lapHistory.unshift({
+                    lap: currentLaps,
+                    time: `${m}分${String(s).padStart(2,'0')}秒`,
+                    diff: diffText,
+                    isSlow: diffSec > 0
+                });
+            }
+
+            currentLaps = Math.max(0, currentLaps + change);
+            lapStartTime = Date.now();
+
+            set(ref(db, 'command/laps'), {
+                remaining: currentLaps,
+                lapStart: lapStartTime,
+                history: lapHistory,
+                timestamp: Date.now()
+            });
+        };
+
+        window.captureAndCount = function(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                document.getElementById('photo-preview').innerHTML = 
+                    `<img src="${e.target.result}" style="max-height:80px; border-radius:4px;"><br>✅ 端末内に保存`;
+            };
+            reader.readAsDataURL(file);
+            updateLaps(-1);
+        };
+
+        window.startTimer = function(minutes) {
+            currentEndTime = Date.now() + (minutes * 60 * 1000);
+            set(ref(db, 'command/timer'), { endTime: currentEndTime });
+        };
+
+        window.adjustTimer = function(seconds) {
+            if (!currentEndTime) return;
+            currentEndTime += (seconds * 1000);
+            set(ref(db, 'command/timer'), { endTime: currentEndTime });
+        };
+
+        window.resetTimer = function() {
+            currentEndTime = null;
+            set(ref(db, 'command/timer'), { endTime: null });
+        };
+
+        window.startVoiceInput = function() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) {
+                alert("このブラウザは音声認識に対応していません（Chrome推奨）");
+                return;
+            }
+            const recognition = new SpeechRecognition();
+            recognition.lang = 'ja-JP';
+            recognition.interimResults = false;
+
+            const statusElem = document.getElementById('mic-status');
+            statusElem.innerText = "🎤 聞き取り中...";
+
+            recognition.onresult = (event) => {
+                const speechText = event.results[0][0].transcript;
+                statusElem.innerText = `送信完了: 「${speechText}」`;
+                set(ref(db, 'car_voice'), { message: speechText, timestamp: Date.now() });
+            };
+
+            recognition.onerror = () => { statusElem.innerText = "❌ 音声認識に失敗しました"; };
+            recognition.onend = () => {
+                setTimeout(() => { statusElem.innerText = "ボタンを押して話してください"; }, 3000);
+            };
+            recognition.start();
+        };
+
+        function startGpsTracking() {
+            const sendGps = () => {
+                if (currentRole !== 'driver') return;
+                navigator.geolocation.getCurrentPosition((pos) => {
+                    const speedKmh = pos.coords.speed ? Math.round(pos.coords.speed * 3.6) : 0;
+                    document.getElementById('drv-speed').innerText = speedKmh;
+                    set(ref(db, 'car_status'), { speed: speedKmh, timestamp: Date.now() });
+                }, () => {}, { enableHighAccuracy: true });
+            };
+            sendGps();
+            setInterval(sendGps, 30000);
+        }
+
+        onValue(ref(db, 'command/current'), (snap) => {
+            const data = snap.val();
+            if (!data) return;
+            document.getElementById('drv-msg').innerText = data.message;
+            document.getElementById('other-msg').innerText = data.message;
+            const drvScreen = document.getElementById('driver-screen');
+            if (data.message.includes('ピットイン')) drvScreen.classList.add('alert-bg');
+            else drvScreen.classList.remove('alert-bg');
+        });
+
+        onValue(ref(db, 'command/targetLap'), (snap) => {
+            const data = snap.val();
+            if (!data) return;
+            targetLapSeconds = data.seconds;
+        });
+
+        onValue(ref(db, 'command/laps'), (snap) => {
+            const data = snap.val();
+            if (!data) return;
+            currentLaps = data.remaining;
+            lapStartTime = data.lapStart;
+            lapHistory = data.history || [];
+
+            document.getElementById('drv-laps').innerText = currentLaps;
+            document.getElementById('pit-laps').innerText = currentLaps + " 周";
+            document.getElementById('other-laps').innerText = currentLaps + " 周";
+
+            const tbody = document.getElementById('lap-history-body');
+            if (lapHistory.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="3" style="color: #777;">まだ履歴はありません</td></tr>`;
+            } else {
+                tbody.innerHTML = lapHistory.map(h => `
+                    <tr>
+                        <td>${h.lap}周目</td>
+                        <td>${h.time}</td>
+                        <td style="color: ${h.isSlow ? '#ff5252' : '#00e676'};">${h.diff}</td>
+                    </tr>
+                `).join('');
+            }
+        });
+
+        onValue(ref(db, 'car_voice'), (snap) => {
+            const data = snap.val();
+            if (!data) return;
+            const voiceElem = document.getElementById('pit-voice-msg');
+            if (voiceElem) {
+                voiceElem.innerText = `「${data.message}」 (${new Date(data.timestamp).toLocaleTimeString()})`;
+            }
+        });
+
+        onValue(ref(db, 'command/timer'), (snap) => {
+            const data = snap.val();
+            clearInterval(timerInterval);
+            if (!data || !data.endTime) {
+                currentEndTime = null;
+                ['drv-timer', 'pit-timer', 'other-timer'].forEach(id => document.getElementById(id).innerText = "--:--");
+                return;
+            }
+            currentEndTime = data.endTime;
+            timerInterval = setInterval(() => {
+                const remMs = currentEndTime - Date.now();
+                const text = remMs <= 0 ? "00:00" : 
+                    String(Math.floor(remMs / 60000)).padStart(2, '0') + ":" + String(Math.floor((remMs % 60000) / 1000)).padStart(2, '0');
+                ['drv-timer', 'pit-timer', 'other-timer'].forEach(id => document.getElementById(id).innerText = text);
+            }, 500);
+        });
+
+        setInterval(() => {
+            if (!lapStartTime) return;
+            const elapsedSec = Math.floor((Date.now() - lapStartTime) / 1000);
+            const eMin = Math.floor(elapsedSec / 60);
+            const eSec = elapsedSec % 60;
+            const pitElapsed = document.getElementById('pit-lap-elapsed');
+            if (pitElapsed) pitElapsed.innerText = `${eMin}分${String(eSec).padStart(2,'0')}秒`;
+
+            const remainSec = targetLapSeconds - elapsedSec;
+            let timeText = "";
+            let colorStyle = "";
+
+            if (remainSec >= 0) {
+                const rm = Math.floor(remainSec / 60);
+                const rs = remainSec % 60;
+                timeText = `残り ${rm}分${String(rs).padStart(2,'0')}秒`;
+                colorStyle = "#00e676";
+            } else {
+                const overSec = Math.abs(remainSec);
+                const om = Math.floor(overSec / 60);
+                const os = overSec % 60;
+                timeText = `超過 +${om}分${String(os).padStart(2,'0')}秒`;
+                colorStyle = "#ff5252";
+            }
+
+            const drvLapElem = document.getElementById('drv-lap-countdown');
+            const othLapElem = document.getElementById('other-lap-countdown');
+            if (drvLapElem) { drvLapElem.innerText = timeText; drvLapElem.style.color = colorStyle; }
+            if (othLapElem) { othLapElem.innerText = timeText; othLapElem.style.color = colorStyle; }
+        }, 500);
+
+        onValue(ref(db, 'car_status'), (snap) => {
+            const data = snap.val();
+            if (!data) return;
+            lastCarTimestamp = data.timestamp;
+        });
+
+        setInterval(() => {
+            if (!lastCarTimestamp) return;
+            const diff = Math.floor((Date.now() - lastCarTimestamp) / 1000);
+            const pitStat = document.getElementById('pit-conn-status');
+            if (pitStat) {
+                if (diff > 60) {
+                    pitStat.innerText = `⚠️ 車両通信途絶 (${diff}秒経過)`;
+                    pitStat.style.color = "#F44336";
+                } else {
+                    pitStat.innerText = `🟢 車両と接続中 (${diff}秒前に受信)`;
+                    pitStat.style.color = "#4CAF50";
+                }
+            }
+        }, 1000);
+    </script>
+</body>
+</html>
